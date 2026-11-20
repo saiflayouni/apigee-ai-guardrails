@@ -40,10 +40,17 @@ def sanitize_with_model_armor(text, direction="input"):
                 )
             )
         else:
+            # Nicola Cardace (Google Cloud): lower recall on JSON — extract text first
+            import json as _json
+            try:
+                _parsed = _json.loads(text)
+                scan_text = _parsed.get("response", text) if isinstance(_parsed, dict) else text
+            except (_json.JSONDecodeError, TypeError):
+                scan_text = text
             response = ma_client.sanitize_model_response(
                 request=modelarmor_v1.SanitizeModelResponseRequest(
                     name=MODEL_ARMOR_TEMPLATE_ID,
-                    model_response_data=modelarmor_v1.DataItem(text=text),
+                    model_response_data=modelarmor_v1.DataItem(text=scan_text),
                 )
             )
         if int(response.sanitization_result.filter_match_state) == 2:
@@ -56,6 +63,50 @@ def sanitize_with_model_armor(text, direction="input"):
 toolbox_client = ToolboxSyncClient(TOOLBOX_SERVER)
 tools = toolbox_client.load_toolset(TOOLBOX_TOOLSET)
 
+
+# BEGIN REQUEST SECURITY EVENTS
+from contextvars import ContextVar
+from flask import g
+from uuid import uuid4
+
+_security_events = ContextVar("security_events", default=None)
+
+def record_tool_decision(tool_name, decision):
+    events = _security_events.get()
+    if events is None:
+        return
+
+    details = {
+        "ALLOW": (
+            "completed",
+            "Model Armor returned no blocking match.",
+            "The original tool result remains available to the agent.",
+        ),
+        "TOOL_OUTPUT_BLOCKED": (
+            "blocked",
+            "Model Armor returned a blocking verdict. "
+            "ADK after_tool_callback enforced it.",
+            "The tool result was replaced with a controlled error "
+            "before model consumption.",
+        ),
+        "TOOL_OUTPUT_SCAN_UNAVAILABLE": (
+            "failed",
+            "Tool-output inspection was unavailable or failed.",
+            "The tool result was withheld and replaced with "
+            "a controlled error.",
+        ),
+    }
+    status, reason, impact = details[decision]
+    events.append({
+        "stage": "tool_guard",
+        "status": status,
+        "name": tool_name,
+        "decision": decision,
+        "reason": reason,
+        "impact": impact,
+    })
+# END REQUEST SECURITY EVENTS
+
 def guard_tool_output(tool, args, tool_context, tool_response):
     import json
 
@@ -66,6 +117,7 @@ def guard_tool_output(tool, args, tool_context, tool_response):
         # Un résultat d'outil est une entrée non fiable pour le modèle.
         _, error = sanitize_with_model_armor(payload, "input")
     except Exception:
+        record_tool_decision(tool.name, "TOOL_OUTPUT_SCAN_UNAVAILABLE")
         log.exception("Tool output inspection failed: tool=%s", tool.name)
         return {"error": "TOOL_OUTPUT_SCAN_UNAVAILABLE"}
 
@@ -75,9 +127,11 @@ def guard_tool_output(tool, args, tool_context, tool_response):
             "TOOL_OUTPUT_SCAN_UNAVAILABLE"
             if unavailable else "TOOL_OUTPUT_BLOCKED"
         )
+        record_tool_decision(tool.name, decision)
         log.warning("Tool guard: tool=%s decision=%s", tool.name, decision)
         return {"error": decision}
 
+    record_tool_decision(tool.name, "ALLOW")
     log.info("Tool guard: tool=%s decision=ALLOW", tool.name)
     return None
 
@@ -125,6 +179,32 @@ runner = adk.Runner(
 )
 
 app = Flask(__name__)
+
+@app.before_request
+def begin_security_evidence():
+    if request.path == "/chat":
+        g.security_events = []
+        g.security_token = _security_events.set(g.security_events)
+        g.security_request_id = str(uuid4())
+
+@app.after_request
+def attach_security_evidence(response):
+    if request.path == "/chat" and hasattr(g, "security_events"):
+        payload = response.get_json(silent=True)
+        if isinstance(payload, dict):
+            payload["security_events"] = g.security_events
+            payload["request_id"] = g.security_request_id
+            response.set_data(app.json.dumps(payload))
+            response.mimetype = "application/json"
+    return response
+
+@app.teardown_request
+def clear_security_evidence(error=None):
+    token = g.pop("security_token", None)
+    if token is not None:
+        _security_events.reset(token)
+
+
 
 def run_agent(user_id, session_id, message):
     import asyncio

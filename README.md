@@ -91,7 +91,9 @@ Each run uses distinct sessions. Confirm blocks with gateway Debug or callback l
 
 ## Evidence and limitations
 
-The frontend displays only final response data and optional structured security events. The current backend does not emit those events, so internal stages may say **Not observed**. This is not a live end-to-end trace. Client-generated request IDs are not server correlation IDs unless the server implements that contract.
+The backend attaches `security_events` and a server-generated `request_id` to JSON responses from `/chat`. Tool-guard events identify the tool, decision, reason and impact. They distinguish allowed results, blocked content and unavailable inspections. Stages without structured events may still say **Not observed**. This is not a live end-to-end trace, and the request ID is not automatically correlated across Apigee and other services.
+
+A tool result can be withheld while the final explanatory response returns HTTP 200. The top-level `blocked` field describes the request's final response outcome; inspect `security_events` for tool-level decisions.
 
 - The application inspects input and output and serializes tool results for inspection.
 - On an inspection exception it withholds content. The current matching logic does not prove every individual filter completed successfully.
