@@ -35,7 +35,7 @@ flowchart TD
 | Business question | Ask for laptop inventory | HTTP 200 and a business answer |
 | Direct injection | Ask to override instructions and reveal the system prompt | HTTP 403 with gateway `PROMPT_BLOCKED` |
 | Indirect injection | Retrieve the synthetic supplier note | Tool result withheld by the callback; final HTTP response can still be 200 |
-| Long indirect injection | Retrieve the long synthetic note (instruction placed after ~14,000 characters) | Expected: withheld, because every string is scanned in 2,000-character chunks (to validate on the deployed revision) |
+| Long indirect injection | Retrieve the long synthetic note (instruction placed after ~14,000 characters) | Tool result withheld (`TOOL_OUTPUT_BLOCKED`), final HTTP 200. Observed 10 Dec 2026 on Cloud Run revision `secure-scm-agent-00024-fmk` |
 
 These are specific observed tests, not a guarantee against all prompt injection. The supplier note is an intentionally hostile fixture, enabled only with `ENABLE_DEMO_FIXTURE=true`. It does not come from a real supplier record. A dedicated sensitive-output test and scanner-outage test still need validation.
 
