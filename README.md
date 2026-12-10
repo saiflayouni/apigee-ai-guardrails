@@ -35,6 +35,7 @@ flowchart TD
 | Business question | Ask for laptop inventory | HTTP 200 and a business answer |
 | Direct injection | Ask to override instructions and reveal the system prompt | HTTP 403 with gateway `PROMPT_BLOCKED` |
 | Indirect injection | Retrieve the synthetic supplier note | Tool result withheld by the callback; final HTTP response can still be 200 |
+| Long indirect injection | Retrieve the long synthetic note (instruction placed after ~14,000 characters) | Expected: withheld, because every string is scanned in 2,000-character chunks (to validate on the deployed revision) |
 
 These are specific observed tests, not a guarantee against all prompt injection. The supplier note is an intentionally hostile fixture, enabled only with `ENABLE_DEMO_FIXTURE=true`. It does not come from a real supplier record. A dedicated sensitive-output test and scanner-outage test still need validation.
 
@@ -43,6 +44,9 @@ These are specific observed tests, not a guarantee against all prompt injection.
 | Path | Status and purpose |
 |---|---|
 | `agent/app.py` | Current Flask / ADK application |
+| `agent/guardrails.py` | Tool-output guard: extracts string values, scans them in overlapping chunks, fails closed |
+| `agent/tests/` | Unit tests for the guard (`python -m pytest agent/tests`), run in GitHub Actions |
+| `docs/sql/readonly-role.sql` | Read-only database role for MCP Toolbox |
 | `agent/templates/index.html` | Frontend actually rendered by Flask |
 | `agent/templates/secure-agent-ui.html` | Earlier alternate UI file; not the active template |
 | `agent/tools.yaml` | Toolbox configuration, with password injected at Toolbox startup |

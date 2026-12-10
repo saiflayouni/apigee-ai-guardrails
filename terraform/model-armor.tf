@@ -41,6 +41,9 @@ resource "google_model_armor_template" "agent_io" {
       filter_enforcement = "ENABLED"
       confidence_level    = "MEDIUM_AND_ABOVE"
     }
+    malicious_uri_filter_settings {
+      filter_enforcement = "ENABLED"
+    }
     sdp_settings {
       basic_config {
         filter_enforcement = "ENABLED"
