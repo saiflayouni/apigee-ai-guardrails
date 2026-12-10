@@ -5,7 +5,8 @@ sources:
     region: "us-central1"
     instance: "devfest-db"
     database: "supply_chain_db"
-    user: "postgres"
+    # Least privilege: a read-only role, see docs/sql/readonly-role.sql
+    user: ${DB_USER}
     password: ${DB_PASSWORD}
 
 toolsets:
