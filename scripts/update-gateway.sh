@@ -22,6 +22,10 @@ AUTH=(-H "Authorization: Bearer $TOKEN")
 current="$(curl -sf "${AUTH[@]}" "$API/environments/$ENV/apis/$PROXY/deployments" \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["deployments"][0]["revision"])')"
 echo "Deployed revision: $current"
+# Reuse the deployment's service account (needed by GoogleAccessToken callouts).
+sa="$(curl -sf "${AUTH[@]}" "$API/environments/$ENV/apis/$PROXY/revisions/$current/deployments" \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin).get("serviceAccount","").split("/")[-1])')"
+echo "Service account: ${sa:-none}"
 
 work="$(mktemp -d)"
 curl -sf "${AUTH[@]}" "$API/apis/$PROXY/revisions/$current?format=bundle" -o "$work/current.zip"
@@ -74,9 +78,9 @@ new="$(curl -sf "${AUTH[@]}" -X POST "$API/apis?action=import&name=$PROXY" \
 echo "Imported revision: $new"
 
 curl -sf "${AUTH[@]}" -X POST \
-  "$API/environments/$ENV/apis/$PROXY/revisions/$new/deployments?override=true" >/dev/null
+  "$API/environments/$ENV/apis/$PROXY/revisions/$new/deployments?override=true${sa:+&serviceAccount=$sa}" >/dev/null
 echo "Deploying revision $new to $ENV (rollback: redeploy revision $current)."
-for i in $(seq 1 30); do
+for i in $(seq 1 60); do
   state="$(curl -sf "${AUTH[@]}" "$API/environments/$ENV/apis/$PROXY/revisions/$new/deployments" \
     | python3 -c 'import json,sys; print(json.load(sys.stdin).get("state",""))')"
   echo "  state: $state"; [ "$state" = "READY" ] && break; sleep 5
