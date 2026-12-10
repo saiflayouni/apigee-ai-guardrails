@@ -64,3 +64,21 @@ def test_scanner_exception_fails_closed():
 def test_oversized_result_fails_closed():
     huge = {"note": "a" * (g.CHUNK_SIZE * (g.MAX_CHUNKS + 5))}
     assert g.inspect_tool_output(huge, fake_scanner()) == g.TOO_LARGE
+
+
+def test_detailed_reports_chunks_scanned():
+    decision, scanned = g.inspect_tool_output_detailed({"note": "a" * 5000}, fake_scanner())
+    assert decision == g.ALLOW and scanned == 3
+
+
+def test_detailed_stops_at_first_flagged_chunk():
+    note = INJECTION + ("b" * 9000)
+    decision, scanned = g.inspect_tool_output_detailed({"note": note}, fake_scanner())
+    assert decision == g.BLOCKED and scanned == 1
+
+
+def test_arabic_text_is_chunked_by_characters():
+    arabic = "الشحنة هتوصل ميناء إسكندرية. " * 200
+    seen = []
+    g.inspect_tool_output({"note": arabic}, fake_scanner(seen))
+    assert len(seen) > 1 and all(len(c) <= g.CHUNK_SIZE for c in seen)

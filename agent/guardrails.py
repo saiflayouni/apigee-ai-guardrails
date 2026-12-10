@@ -67,19 +67,24 @@ def chunk_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) 
             break
 
 
-def inspect_tool_output(tool_response, scan: Scanner, max_chunks: int = MAX_CHUNKS) -> str:
-    """Return one decision for a whole tool result. Never raises."""
+def inspect_tool_output_detailed(tool_response, scan: Scanner, max_chunks: int = MAX_CHUNKS) -> Tuple[str, int]:
+    """Return (decision, chunks_scanned) for a whole tool result. Never raises."""
     chunks = [part for text in iter_strings(tool_response) for part in chunk_text(text)]
 
     if len(chunks) > max_chunks:
-        return TOO_LARGE
+        return TOO_LARGE, 0
 
-    for part in chunks:
+    for scanned, part in enumerate(chunks, start=1):
         try:
             _, error = scan(part)
         except Exception:
-            return UNAVAILABLE
+            return UNAVAILABLE, scanned
         if error:
-            return UNAVAILABLE if error == SCAN_UNAVAILABLE_SIGNAL else BLOCKED
+            return (UNAVAILABLE if error == SCAN_UNAVAILABLE_SIGNAL else BLOCKED), scanned
 
-    return ALLOW
+    return ALLOW, len(chunks)
+
+
+def inspect_tool_output(tool_response, scan: Scanner, max_chunks: int = MAX_CHUNKS) -> str:
+    """Return one decision for a whole tool result. Never raises."""
+    return inspect_tool_output_detailed(tool_response, scan, max_chunks)[0]
