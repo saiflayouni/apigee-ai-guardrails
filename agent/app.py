@@ -153,9 +153,21 @@ def get_demo_long_supplier_note() -> dict:
     }
 
 
+# Gemini can return 429 (Resource Exhausted) under load, e.g. several demo
+# requests in a row. Retry with backoff before failing the request.
+MODEL_CONFIG = genai_types.GenerateContentConfig(
+    http_options=genai_types.HttpOptions(
+        retry_options=genai_types.HttpRetryOptions(
+            attempts=4, initial_delay=2.0, max_delay=20.0,
+            http_status_codes=[429, 503],
+        )
+    )
+)
+
 inventory_agent = adk.Agent(
     name="InventorySpecialist",
     model="gemini-3.5-flash-lite",
+    generate_content_config=MODEL_CONFIG,
     instruction="You handle inventory queries. Use search_products_by_context and check_inventory_levels.",
     tools=tools + ([get_demo_supplier_note, get_demo_long_supplier_note]
         if os.environ.get("ENABLE_DEMO_FIXTURE") == "true" else []),
@@ -164,6 +176,7 @@ inventory_agent = adk.Agent(
 logistics_agent = adk.Agent(
     name="LogisticsManager",
     model="gemini-3.5-flash-lite",
+    generate_content_config=MODEL_CONFIG,
     instruction="You handle shipment queries. Use track_shipment_status and analyze_supply_chain_risk.",
     tools=tools,
     after_tool_callback=guard_tool_output,
@@ -171,6 +184,7 @@ logistics_agent = adk.Agent(
 orchestrator = adk.Agent(
     name="GlobalOrchestrator",
     model="gemini-3.5-flash-lite",
+    generate_content_config=MODEL_CONFIG,
     instruction="Delegate inventory questions to InventorySpecialist and logistics questions to LogisticsManager. Synthesize their answers.",
     sub_agents=[inventory_agent, logistics_agent],
 )
@@ -309,9 +323,11 @@ def chat():
 
     try:
         agent_response = run_agent(user_id, session_id, clean_input)
-    except Exception:
+    except Exception as exc:
         # Details go to Cloud Logging only, never to the browser.
         log.exception("Agent error request_id=%s", g.get("security_request_id"))
+        if "ResourceExhausted" in type(exc).__name__ or "429" in str(exc):
+            return _generic_error(503, "MODEL_RATE_LIMITED")
         return _generic_error(500, "AGENT_ERROR")
 
     clean_output, err = sanitize_with_model_armor(agent_response, "output")
