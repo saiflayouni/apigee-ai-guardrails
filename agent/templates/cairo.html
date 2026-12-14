@@ -168,16 +168,27 @@ body.presenter .reply{font-size:1.15rem}
 .caption{margin:6px 0 0;font-size:.9rem;font-weight:600;min-height:1.4em}
 .mode.view{margin-inline-start:auto}
 .mode.view[aria-pressed="true"]{background:var(--route);border-color:var(--route);color:#fff}
-.scene3d{position:relative;height:440px;margin-top:10px;border-radius:var(--radius-lg);background:var(--wash);overflow:hidden}
-.scene3d canvas{width:100%!important;height:100%!important;display:block}
-.labels3d{position:absolute;inset:0;pointer-events:none}
-.label3d{position:absolute;left:0;top:0;background:#fff;border:1.5px solid var(--line);border-radius:8px;padding:3px 9px;text-align:center;white-space:nowrap;line-height:1.25}
-.label3d b{display:block;font-size:.85rem;font-weight:600}
-.label3d span{display:block;font-size:.7rem;color:var(--ink-2)}
-.label3d[data-state="on"]{border-color:var(--route)}
-.label3d[data-state="hit"]{border-color:var(--block);color:var(--block)}
-.label3d[data-state="safe"]{border-color:var(--pass)}
-@media (max-width:600px){.scene3d{height:330px}.label3d span{display:none}}
+.scene3d{position:relative;height:460px;margin-top:10px;border-radius:var(--radius-lg);background:#14213D;overflow:hidden}
+.scene3d canvas{position:absolute;inset:0;width:100%!important;height:100%!important;display:block}
+.scene-head{position:absolute;inset-inline-start:20px;top:16px;z-index:2;color:#fff;max-width:min(70%,640px);pointer-events:none}
+.scene-head span{display:block;font-family:var(--mono);font-size:.8rem;color:#9fb1d6;margin-bottom:2px}
+.scene-head strong{display:block;font-size:1.4rem;line-height:1.25;font-weight:700}
+.scene-head.danger strong{color:#ff8a80}
+.labels3d{position:absolute;inset:0;pointer-events:none;z-index:1}
+.label3d{position:absolute;left:0;top:0;display:flex;align-items:center;gap:8px;background:rgba(20,33,61,.9);color:#fff;border:1.5px solid #3a4d74;border-radius:10px;padding:6px 11px;white-space:nowrap;line-height:1.2;transition:opacity .3s}
+.label3d i{display:grid;place-items:center;width:24px;height:24px}
+.label3d i svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.label3d b{display:block;font-size:.95rem;font-weight:600}
+.label3d span{display:block;font-size:.72rem;color:#b9c6e0}
+.label3d[data-state="idle"]{opacity:.45}
+.label3d[data-state="on"]{border-color:#5b9bff}
+.label3d[data-state="hit"]{border-color:#ff5a4e;color:#ffb3ad}
+.label3d[data-state="safe"]{border-color:#3ccf7a;color:#b6f0cd}
+.tag3d{position:absolute;left:0;top:0;background:#fff;color:#14213D;font-weight:700;font-size:.82rem;border-radius:999px;padding:3px 11px;white-space:nowrap;box-shadow:0 2px 12px rgba(0,0,0,.4)}
+.tag3d[data-kind="danger"]{background:#ff5a4e;color:#fff}
+.tag3d[data-kind="safe"]{background:#3ccf7a;color:#0b2414}
+.tag3d[data-kind="warn"]{background:#ffa53a;color:#2b1700}
+@media (max-width:600px){.scene3d{height:360px}.label3d span{display:none}.label3d{padding:4px 7px}.label3d b{font-size:.8rem}.scene-head strong{font-size:1.05rem}}
 /* The Ramses detail: an arrow strikes the station that stopped the attack */
 :root{--dirx:1}[dir="rtl"]{--dirx:-1}
 .arrow{position:absolute;inset-inline-start:30px;top:17px;width:20px;height:3px;background:var(--nile);border-radius:2px;
@@ -244,7 +255,7 @@ body.presenter .reply{font-size:1.15rem}
       <button class="mode view" id="view3dBtn" aria-pressed="false"></button>
     </div>
     <p class="mode-note" id="no3dNote" hidden></p>
-    <div class="scene3d" id="scene3d" hidden></div>
+    <div class="scene3d" id="scene3d" hidden><div class="scene-head" id="sceneHead" aria-hidden="true"><span id="sceneCounter"></span><strong id="sceneTitle"></strong></div></div>
     <div class="diagwrap" id="diag2d"><svg class="diagram" id="diagram" viewBox="0 0 900 300" role="img" aria-labelledby="diagDesc"><desc id="diagDesc">Network diagram of the request path</desc></svg></div>
   </div>
   <div class="step-grid">
@@ -823,6 +834,18 @@ const FLOWS = (() => {
 })();
 
 /* ---------- 3D view (optional, Understand tab only) ---------- */
+const ICONS = {
+  browser:'<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>',
+  apigee:'<svg viewBox="0 0 24 24"><path d="M4 20V9l8-5 8 5v11"/><path d="M9 20v-6h6v6"/></svg>',
+  armor:'<svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>',
+  agent:'<svg viewBox="0 0 24 24"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9.5 13h.01M14.5 13h.01M9 16h6"/></svg>',
+  gemini:'<svg viewBox="0 0 24 24"><path d="M12 3c.8 4.6 3.4 7.2 8 8-4.6.8-7.2 3.4-8 8-.8-4.6-3.4-7.2-8-8 4.6-.8 7.2-3.4 8-8z"/></svg>',
+  toolbox:'<svg viewBox="0 0 24 24"><rect x="3" y="9" width="18" height="11" rx="2"/><path d="M9 9V6h6v3M3 14h18"/></svg>',
+  sql:'<svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></svg>',
+};
+const TAGS = {
+  ok:["request","طلب"], danger:["⚠ hostile text","⚠ نص خبيث"], safe:["✓ safe","✓ آمن"], warn:["! unavailable","! غير متاح"],
+};
 let use3d = false, scene3d = null, loading3d = null;
 async function load3d(){
   if (scene3d) return scene3d;
@@ -833,6 +856,8 @@ async function load3d(){
       nodes: NODES, edges: EDGES, labelFor: nodeName,
       subFor: id => lang === "ar" ? NODES[id].subAr : NODES[id].subEn,
       position: id => [nx(id), NODES[id].y],
+      iconFor: id => ICONS[id] || "",
+      tagFor: st => (TAGS[st.kind] || TAGS.ok)[lang === "ar" ? 1 : 0],
     });
     return scene3d;
   })();
@@ -895,6 +920,9 @@ function showStep(){
   paintStep($("diagram"), "x-", s);
   if (use3d && scene3d) scene3d.show(s);
   const [title, body] = lang === "ar" ? s.ar : s.en;
+  $("sceneCounter").textContent = t("stepOf", {a: exStep + 1, b: list.length});
+  $("sceneTitle").textContent = title;
+  $("sceneHead").classList.toggle("danger", s.kind === "danger");
   $("counter").textContent = t("stepOf", {a: exStep + 1, b: list.length});
   $("stepTitle").textContent = title;
   $("stepBody").textContent = body;
