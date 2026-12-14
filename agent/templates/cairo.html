@@ -166,6 +166,18 @@ body.presenter .reply{font-size:1.15rem}
 .live{grid-column:1/-1}
 .live .diagram{margin-top:4px;max-height:300px}
 .caption{margin:6px 0 0;font-size:.9rem;font-weight:600;min-height:1.4em}
+.mode.view{margin-inline-start:auto}
+.mode.view[aria-pressed="true"]{background:var(--route);border-color:var(--route);color:#fff}
+.scene3d{position:relative;height:440px;margin-top:10px;border-radius:var(--radius-lg);background:var(--wash);overflow:hidden}
+.scene3d canvas{width:100%!important;height:100%!important;display:block}
+.labels3d{position:absolute;inset:0;pointer-events:none}
+.label3d{position:absolute;left:0;top:0;background:#fff;border:1.5px solid var(--line);border-radius:8px;padding:3px 9px;text-align:center;white-space:nowrap;line-height:1.25}
+.label3d b{display:block;font-size:.85rem;font-weight:600}
+.label3d span{display:block;font-size:.7rem;color:var(--ink-2)}
+.label3d[data-state="on"]{border-color:var(--route)}
+.label3d[data-state="hit"]{border-color:var(--block);color:var(--block)}
+.label3d[data-state="safe"]{border-color:var(--pass)}
+@media (max-width:600px){.scene3d{height:330px}.label3d span{display:none}}
 /* The Ramses detail: an arrow strikes the station that stopped the attack */
 :root{--dirx:1}[dir="rtl"]{--dirx:-1}
 .arrow{position:absolute;inset-inline-start:30px;top:17px;width:20px;height:3px;background:var(--nile);border-radius:2px;
@@ -229,8 +241,11 @@ body.presenter .reply{font-size:1.15rem}
     <div class="modes" role="group" aria-label="Scenario">
       <button class="mode" id="modeGuard" data-i18n="modeGuard">With the 3 guards</button>
       <button class="mode sim" id="modeOpen" data-i18n="modeOpen">Without protection (simulation)</button>
+      <button class="mode view" id="view3dBtn" aria-pressed="false"></button>
     </div>
-    <div class="diagwrap"><svg class="diagram" id="diagram" viewBox="0 0 900 300" role="img" aria-labelledby="diagDesc"><desc id="diagDesc">Network diagram of the request path</desc></svg></div>
+    <p class="mode-note" id="no3dNote" hidden></p>
+    <div class="scene3d" id="scene3d" hidden></div>
+    <div class="diagwrap" id="diag2d"><svg class="diagram" id="diagram" viewBox="0 0 900 300" role="img" aria-labelledby="diagDesc"><desc id="diagDesc">Network diagram of the request path</desc></svg></div>
   </div>
   <div class="step-grid">
     <div class="panel pad step" id="stepCard" aria-live="polite">
@@ -340,6 +355,7 @@ const T = {
     speedN:"Speed: normal", speedS:"Speed: slow", goLive:"Test it live now", packet:"Packet on the wire",
     stepOf:"Step {a} of {b}", noOpen:"Business questions take the same path either way: nothing to block.",
     liveTitle:"Packet path of this request",
+    view3d:"3D view", view2d:"2D view", no3d:"3D is not available on this device. The 2D view is shown instead.",
   },
   ar: {
     title:"مختبر أمان الوكلاء", subtitle:"DevFest القاهرة ٢٠٢٦ · ذكاء اصطناعي آمن وقابل للتوسّع",
@@ -375,6 +391,7 @@ const T = {
     speedN:"السرعة: عادية", speedS:"السرعة: بطيئة", goLive:"جرّبها مباشرة الآن", packet:"الحزمة على الشبكة",
     stepOf:"الخطوة {a} من {b}", noOpen:"أسئلة العمل تسلك المسار نفسه في الحالتين: لا شيء لإيقافه.",
     liveTitle:"مسار حزم هذا الطلب",
+    view3d:"عرض ثلاثي الأبعاد", view2d:"عرض ثنائي الأبعاد", no3d:"العرض ثلاثي الأبعاد غير متاح على هذا الجهاز. يُعرض العرض الثنائي بدلًا منه.",
   }
 };
 
@@ -805,6 +822,33 @@ const FLOWS = (() => {
   return f;
 })();
 
+/* ---------- 3D view (optional, Understand tab only) ---------- */
+let use3d = false, scene3d = null, loading3d = null;
+async function load3d(){
+  if (scene3d) return scene3d;
+  if (!loading3d) loading3d = (async () => {
+    const mod = await import(new URL("static/scene3d.js", location.href).href);
+    if (!mod.webglAvailable()) throw new Error("no webgl");
+    scene3d = mod.createScene($("scene3d"), {
+      nodes: NODES, edges: EDGES, labelFor: nodeName,
+      subFor: id => lang === "ar" ? NODES[id].subAr : NODES[id].subEn,
+      position: id => [nx(id), NODES[id].y],
+    });
+    return scene3d;
+  })();
+  return loading3d;
+}
+async function set3d(on){
+  use3d = on; store.set("cairo.3d", on ? "1" : "0");
+  $("no3dNote").hidden = true;
+  if (on) {
+    try { await load3d(); }
+    catch (e) { use3d = false; loading3d = null; $("no3dNote").textContent = t("no3d"); $("no3dNote").hidden = false; }
+  }
+  if (scene3d) scene3d.pause(!use3d);
+  renderExplorer();
+}
+
 /* ---------- Understand tab ---------- */
 let exScenario = SCENARIOS.some(s => s.id === store.get("cairo.ex")) ? store.get("cairo.ex") : "indirect_ar";
 let exMode = "guard", exStep = 0, exTimer = null, exSlow = false;
@@ -838,6 +882,10 @@ function renderExplorer(){
   $("modeOpen").setAttribute("aria-pressed", String(exMode === "open"));
   $("playBtn").textContent = exTimer ? t("pause") : t("play");
   $("speedBtn").textContent = exSlow ? t("speedS") : t("speedN");
+  $("view3dBtn").textContent = use3d ? t("view2d") : t("view3d");
+  $("view3dBtn").setAttribute("aria-pressed", String(use3d));
+  $("scene3d").hidden = !use3d; $("diag2d").hidden = use3d;
+  if (scene3d) scene3d.relayout();
   drawDiagram($("diagram"), "x-"); showStep();
 }
 function pickScenario(id){ exScenario = id; store.set("cairo.ex", id); exStep = 0; stopPlay(); renderExplorer(); }
@@ -845,6 +893,7 @@ function pickScenario(id){ exScenario = id; store.set("cairo.ex", id); exStep = 
 function showStep(){
   const list = steps(), s = list[exStep];
   paintStep($("diagram"), "x-", s);
+  if (use3d && scene3d) scene3d.show(s);
   const [title, body] = lang === "ar" ? s.ar : s.en;
   $("counter").textContent = t("stepOf", {a: exStep + 1, b: list.length});
   $("stepTitle").textContent = title;
@@ -927,6 +976,7 @@ function playLive(status, data){
   if (liveSteps.length > 1) liveTimer = setInterval(tick, matchMedia("(prefers-reduced-motion: reduce)").matches ? 1200 : 750);
 }
 
+$("view3dBtn").onclick = () => set3d(!use3d);
 $("tabExplore").onclick = () => setTab("explore");
 $("tabTest").onclick = () => setTab("test");
 $("modeGuard").onclick = () => { exMode = "guard"; exStep = 0; stopPlay(); renderExplorer(); };
